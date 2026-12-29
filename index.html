@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CIN and LLPIN checker</title>
+<style>
+:root{--bg:#f5f7fa;--card:#fff;--ink:#14233b;--muted:#556178;--line:#d5dbe6;--blue:#1d4ed8;--ok:#146c43;--bad:#b42318}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101826;--card:#182235;--ink:#e8edf6;--muted:#a5b0c4;--line:#2d3a52;--blue:#8fb0ff;--ok:#6fd3a0;--bad:#ff9b90}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:52rem;margin:auto;padding:2rem 1rem 4rem}
+h1{font-size:clamp(1.6rem,5vw,2.3rem);line-height:1.15;margin:0 0 .5rem}
+p{margin:.25rem 0}.muted{color:var(--muted)}
+textarea,.id{font-family:ui-monospace,Consolas,monospace}
+textarea{width:100%;min-height:10rem;margin:1.25rem 0 .75rem;padding:.8rem;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px}
+button{font:inherit;padding:.55rem 1rem;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.main,button[aria-pressed=true]{border-color:var(--blue);color:var(--blue);font-weight:600}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+#summary{margin:1.5rem 0 .75rem}
+article{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--ok);border-radius:6px;padding:.9rem 1rem;margin:.6rem 0}
+article.bad{border-left-color:var(--bad)}
+.id{font-size:1.05rem;font-weight:700;overflow-wrap:anywhere}
+.id span:nth-child(even){color:var(--blue)}
+.status{font-weight:600;color:var(--ok)}.bad .status,.bad li{color:var(--bad)}
+dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.6rem;margin:.6rem 0 0}
+dt{font-size:.85rem;color:var(--muted)}dd{margin:0}
+ul{margin:.4rem 0 0;padding-left:1.2rem;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+  <h1>Check CINs and LLPINs</h1>
+  <p class="muted">Paste one number per line to see what each one means. Your list stays in this browser.</p>
+  <textarea id="input" aria-label="CINs and LLPINs, one per line" spellcheck="false" placeholder="L17110MH1973PLC019786&#10;AAA-1234"></textarea>
+  <div class="row">
+    <button class="main" id="go">Check numbers</button>
+    <button id="example">Try an example</button>
+    <button id="clear">Clear</button>
+  </div>
+  <p class="muted">This checks the format only. It does not confirm that a company or LLP is registered.</p>
+
+  <p id="summary" role="status"></p>
+  <div class="row" id="filters" hidden>
+    <button data-f="all">All</button>
+    <button data-f="valid">Valid</button>
+    <button data-f="invalid">Invalid</button>
+  </div>
+  <div id="results"></div>
+  <button id="more" hidden>Show more</button>
+</main>
+<script src="cin.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let all = [], filter = 'all', limit = 100;
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;   // textContent: pasted text is never run as HTML
+  if (cls) node.className = cls;
+  return node;
+}
+
+function card(r) {
+  const box = el('article', '', r.valid ? '' : 'bad');
+  const id = el('div', '', 'id');
+  if (r.valid && r.parts) r.parts.forEach(p => id.append(el('span', p)));
+  else id.textContent = r.id.length > 60 ? r.id.slice(0, 60) + '…' : r.id;
+  const status = r.valid ? 'Valid format' : 'Invalid';
+  box.append(id, el('p', r.repeat ? `${status}, repeated in your list` : status, 'status'));
+
+  if (!r.valid) {
+    const list = el('ul');
+    r.errors.forEach(e => list.append(el('li', e)));
+    box.append(list);
+    return box;
+  }
+  const rows = r.kind === 'LLP'
+    ? [['Entity', 'LLP'], ['Company type', 'Limited liability partnership'], ['Listing', 'Not applicable'],
+       ['State', 'Not in an LLPIN'], ['Year of incorporation', 'Not in an LLPIN']]
+    : [['Entity', 'Company'], ['Company type', r.type], ['Listing', r.listed],
+       ['State', r.state], ['Year of incorporation', r.year]];
+  const dl = el('dl');
+  rows.forEach(([k, v]) => {
+    const pair = el('div');
+    pair.append(el('dt', k), el('dd', v));
+    dl.append(pair);
+  });
+  box.append(dl);
+  return box;
+}
+
+function render() {
+  const shown = all.filter(r => filter === 'all' || r.valid === (filter === 'valid'));
+  $('results').replaceChildren(...shown.slice(0, limit).map(card));
+  $('more').hidden = shown.length <= limit;
+  document.querySelectorAll('[data-f]').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === filter));
+}
+
+function run() {
+  const seen = new Set();
+  all = checkList($('input').value);
+  all.forEach(r => { r.repeat = seen.has(r.id); seen.add(r.id); });
+  filter = 'all'; limit = 100;
+  const valid = all.filter(r => r.valid).length;
+  $('summary').textContent = all.length
+    ? `${all.length} checked: ${valid} valid, ${all.length - valid} invalid.`
+    : 'Nothing to check yet. Paste a CIN or LLPIN above, or try the example.';
+  $('filters').hidden = !all.length;
+  render();
+}
+
+$('go').onclick = run;
+$('example').onclick = () => {
+  $('input').value = 'L17110MH1973PLC019786\nAAA-1234\nU72200XX2015PTC123456\nAAB1234';
+  run();
+};
+$('clear').onclick = () => {
+  $('input').value = ''; all = [];
+  $('summary').textContent = ''; $('filters').hidden = true;
+  render(); $('input').focus();
+};
+$('filters').onclick = e => {
+  if (e.target.dataset.f) { filter = e.target.dataset.f; limit = 100; render(); }
+};
+$('more').onclick = () => { limit += 100; render(); };
+</script>
+</body>
+</html>
