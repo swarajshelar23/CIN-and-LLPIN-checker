@@ -7,14 +7,17 @@ const STATES = {
   LA:'Ladakh', LD:'Lakshadweep', MH:'Maharashtra', ML:'Meghalaya', MN:'Manipur',
   MP:'Madhya Pradesh', MZ:'Mizoram', NL:'Nagaland', OR:'Odisha', OD:'Odisha', PB:'Punjab',
   PY:'Puducherry', RJ:'Rajasthan', SK:'Sikkim', TG:'Telangana', TS:'Telangana',
-  TN:'Tamil Nadu', TR:'Tripura', UP:'Uttar Pradesh', UK:'Uttarakhand', UR:'Uttarakhand',
-  WB:'West Bengal'
+  TN:'Tamil Nadu', TR:'Tripura', UP:'Uttar Pradesh', UK:'Uttarakhand', UR:'Uttarakhand', UT:'Uttarakhand',
+  WB:'West Bengal',
+  // Codes named after a Registrar of Companies office rather than a state
+  PN:'Maharashtra', TZ:'Tamil Nadu', MR:'Maharashtra', ME:'Maharashtra',
+  DC:'Delhi', UW:'Uttar Pradesh', WR:'West Bengal'
 };
 const TYPES = {
   PLC:'Public limited company', PTC:'Private limited company', OPC:'One person company',
   GOI:'Government of India company', SGC:'State government company',
   NPL:'Not-for-profit company', FTC:'Subsidiary of a foreign company (private)',
-  FLC:'Financial lease company (public)', GAP:'General association (public)',
+  FLC:'Financial lease company (public)', PLN:'Public limited Nidhi company', GAP:'General association (public)',
   GAT:'General association (private)', ULL:'Public company with unlimited liability',
   ULT:'Private company with unlimited liability'
 };
@@ -22,7 +25,8 @@ const TYPES = {
 function checkCIN(id, thisYear) {
   const errors = [];
   if (id.length !== 21) {
-    return { kind:'Company', errors:[`A CIN has 21 characters. This has ${id.length}.`] };
+    const hint = id.length === 20 && id.slice(12, 15) === 'OPC' ? ' The last digit may have wrapped to the next line.' : '';
+    return { kind:'Company', errors:[`A CIN has 21 characters. This has ${id.length}.${hint}`] };
   }
   const part = (a, b) => id.slice(a, b);
   const [listing, industry, state, year, type, reg] =
@@ -47,12 +51,29 @@ function check(raw, thisYear = new Date().getFullYear()) {
   let r;
   if (/^[A-Z]{3}-\d{4}$/.test(id)) r = { kind:'LLP', errors:[] };
   else if (/^[A-Z]{3}\d{4}$/.test(id)) r = { kind:'LLP', errors:[`Add the hyphen: ${id.slice(0,3)}-${id.slice(3)}`] };
+  else if (/^F\d{5}$/.test(id)) r = { kind:'Foreign company', errors:['This looks like a foreign company number (FCRN). This page checks only CINs and LLPINs.'] };
   else if (id.length < 12) r = { kind:'Unknown', errors:['Not a CIN (21 characters) or an LLPIN (like AAA-1234).'] };
   else r = checkCIN(id, thisYear);
   return { id, ...r, valid: r.errors.length === 0 };
 }
 
-// One entry per line; commas, semicolons and tabs also separate.
-const checkList = text => text.split(/[\n,;\t]+/).map(s => s.trim()).filter(Boolean).map(s => check(s));
+// Does a word look like an attempt at a number? Typos must still be reported, not skipped.
+const looksLikeId = t =>
+  /^([A-Z]{3}-?\d{4}|F\d{5})$/.test(t) || /^[LU]\d{5}/.test(t) ||
+  (t.length >= 15 && /^[A-Z0-9]+$/.test(t) && t.replace(/\D/g, '').length >= 8);
+
+// A line may be one number, several, or a whole table row with a name beside the number.
+function checkLine(line) {
+  const whole = check(line);
+  if (whole.valid) return [whole];
+  const words = line.split(/[\s,;|]+/).filter(Boolean);
+  const clean = w => w.toUpperCase().replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, '');
+  const ids = words.filter(w => looksLikeId(clean(w)));
+  if (!ids.length) return [whole];
+  const ignored = words.filter(w => !ids.includes(w)).join(' ');
+  return ids.map((w, i) => ({ ...check(clean(w)), ignored: i ? '' : ignored }));
+}
+
+const checkList = text => text.split(/\n+/).map(l => l.trim()).filter(Boolean).flatMap(checkLine);
 
 if (typeof module !== 'undefined') module.exports = { check, checkList };

@@ -32,7 +32,7 @@ ul{margin:.4rem 0 0;padding-left:1.2rem;overflow-wrap:anywhere}
 <body>
 <main>
   <h1>Check CINs and LLPINs</h1>
-  <p class="muted">Paste one number per line to see what each one means. Your list stays in this browser.</p>
+  <p class="muted">Paste numbers one per line, or whole rows from a table, to see what each one means. Your list stays in this browser.</p>
   <textarea id="input" aria-label="CINs and LLPINs, one per line" spellcheck="false" placeholder="L17110MH1973PLC019786&#10;AAA-1234"></textarea>
   <div class="row">
     <button class="main" id="go">Check numbers</button>
@@ -69,6 +69,11 @@ function card(r) {
   else id.textContent = r.id.length > 60 ? r.id.slice(0, 60) + '…' : r.id;
   const status = r.valid ? 'Valid format' : 'Invalid';
   box.append(id, el('p', r.repeat ? `${status}, repeated in your list` : status, 'status'));
+
+  if (r.ignored) {
+    const rest = r.ignored.length > 80 ? r.ignored.slice(0, 80) + '…' : r.ignored;
+    box.append(el('p', `Ignored from this line: ${rest}`, 'muted'));
+  }
 
   if (!r.valid) {
     const list = el('ul');
